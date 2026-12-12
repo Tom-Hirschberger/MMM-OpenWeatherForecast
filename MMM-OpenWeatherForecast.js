@@ -331,6 +331,13 @@ Module.register("MMM-OpenWeatherForecast", {
         Log.error(`[MMM-OpenWeatherForecast] ${payload.errorType}: ${payload.errorMessage}`);
         // Keep showing last good data, staleness indicator will show via template
         this.updateDom(this.config.updateFadeSpeed);
+
+        /*
+         * updateDom() re-renders the template, which replaces the icon
+         * canvases with new, blank ones. Redraw the cached icons onto them,
+         * or the main icon stays empty until the next successful fetch.
+         */
+        this.scheduleIconPlayback();
       } else if (typeof payload.current !== "undefined") {
         // Success
         if (this.lastSuccessTime === null) {
@@ -362,12 +369,7 @@ Module.register("MMM-OpenWeatherForecast", {
         this.sendNotification("WEATHER_UPDATED", weatherUpdatedPayload);
 
         // start icon playback
-        if (this.config.useAnimatedIcons) {
-          const self = this;
-          setTimeout(() => {
-            self.playIcons(self);
-          }, this.config.updateFadeSpeed + this.config.animatedIconStartDelay);
-        }
+        this.scheduleIconPlayback();
       }
     }
   },
@@ -1029,6 +1031,20 @@ Module.register("MMM-OpenWeatherForecast", {
   },
 
   /*
+   *Draws the cached animated icons once updateDom() has finished
+   *its fade and the new canvas elements are in the DOM.
+   */
+  scheduleIconPlayback () {
+    if (!this.config.useAnimatedIcons) {
+      return;
+    }
+    const self = this;
+    setTimeout(() => {
+      self.playIcons(self);
+    }, this.config.updateFadeSpeed + this.config.animatedIconStartDelay);
+  },
+
+  /*
    *For use with the Skycons animated icon set. Once the
    *DOM is updated, the icons are built and set to animate.
    *Name is a bit misleading. We needed to wait until
@@ -1037,6 +1053,18 @@ Module.register("MMM-OpenWeatherForecast", {
    *before actually drawing the icons.
    */
   playIcons (inst) {
+    inst.skycons.pause();
+
+    /*
+     * Drop every drawing Skycons is still holding. After a re-render those
+     * point at canvases that are no longer in the DOM, and clearIcons()
+     * cannot find them by id, so they would pile up and keep animating
+     * off-screen.
+     */
+    [...inst.skycons.list].forEach((obj) => {
+      inst.skycons.remove(obj.element);
+    });
+
     inst.iconCache.forEach((icon) => {
       Log.debug(`Adding animated icon ${icon.id}: '${icon.icon}'`);
       inst.skycons.add(icon.id, icon.icon);
